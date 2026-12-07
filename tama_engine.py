@@ -812,6 +812,10 @@ class TamaLiveEngine:
                 time.sleep(5.0)
 
     def start(self):
+        from config import TRADING_ENABLED
+        if not TRADING_ENABLED:
+            logger.warning("[KILL-SWITCH] TAMA_TRADING_ENABLED is FALSE. Engine start aborted.")
+            return
         self.initialize_warmup()
         self.running = True
         

@@ -12,6 +12,9 @@ load_dotenv(dotenv_path=env_path)
 # Trading Universe (5 Liquid Major Binance USDT-M Perpetual Pairs)
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"]
 
+# Global Master Kill-Switch (halted by operator on 2026-12-07 during TAMA v2 research)
+TRADING_ENABLED = os.getenv("TAMA_TRADING_ENABLED", "false").strip().lower() == "true"
+
 # Core Risk & Execution Rules
 RISK_PER_TRADE = 0.02           # Strict 2.0% equity risk per trade
 MAX_PORTFOLIO_LEVERAGE = 2.0    # Institutional 2.0x aggregate gross exposure ceiling

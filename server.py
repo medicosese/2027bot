@@ -15,7 +15,7 @@ from tama_engine import TamaLiveEngine
 from state_manager import StateManager
 from config import (
     EXECUTION_ENV, CAPITAL_MODE, ORDER_EXECUTION_MODE, SYMBOLS,
-    LOGS_DIR, ACTIVE_API_KEY, ACTIVE_API_SECRET
+    LOGS_DIR, ACTIVE_API_KEY, ACTIVE_API_SECRET, TRADING_ENABLED
 )
 
 PORT = int(os.getenv("PORT", "8080"))
@@ -51,7 +51,8 @@ class TamaHealthHandler(BaseHTTPRequestHandler):
             total_net_eq = GLOBAL_ENGINE.total_margin_balance if (GLOBAL_ENGINE and GLOBAL_ENGINE.total_margin_balance > 0) else (ex_bal + ex_unpnl)
             
             payload = {
-                "status": "HEALTHY_ONLINE",
+                "status": "HEALTHY_ONLINE" if TRADING_ENABLED else "HALTED_BY_OPERATOR",
+                "trading_enabled": TRADING_ENABLED,
                 "system_time": now_utc,
                 "environment": EXECUTION_ENV,
                 "capital_mode": CAPITAL_MODE,
@@ -175,7 +176,11 @@ def start_cloud_runner():
     http_thread = threading.Thread(target=run_http_server, daemon=True)
     http_thread.start()
     
-    # 2. Start TAMA Live Trading Engine
+    # 2. Start TAMA Live Trading Engine ONLY if TRADING_ENABLED is True
+    if not TRADING_ENABLED:
+        print("[KILL-SWITCH] TAMA_TRADING_ENABLED is FALSE. Bot is HALTED — zero orders/streams active.")
+        while True:
+            time.sleep(60)
     GLOBAL_ENGINE = TamaLiveEngine()
     GLOBAL_ENGINE.start()
 
