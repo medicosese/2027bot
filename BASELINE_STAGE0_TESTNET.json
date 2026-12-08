@@ -1,0 +1,66 @@
+{
+  "record_type": "TAMA_V2_STAGE_0_LAUNCH_BASELINE",
+  "recorded_at_utc": "2026-12-08T08:30:00Z",
+  "engine_version": "2.0.0-B_AllWeather",
+  "stage": "STAGE_0_TESTNET_D1_30",
+  "stage_duration_days": 60,
+  "stage_milestones": {
+    "day_1_to_30": "2026-12-08 -> 2027-01-07 | VIRTUAL_EQUITY_START=$20.00 @ 5.0x CROSS | Auto-24 | GTX 45s -> IOC | VT OFF",
+    "day_31_to_60": "2027-01-07 -> 2027-02-06 | Raise TAMA_VIRTUAL_EQUITY_START=100.0 @ 5.0x CROSS | Test $20-tier unlock transition",
+    "stage_1_live_20": "After 60d ops gate passes: $20 REAL dedicated Binance Futures wallet/sub-account @ 5.0x CROSS | Auto-24 | GTX 45s -> IOC | VT OFF (30d friction gate)",
+    "stage_2_live_100": "PRE-COMMITTED DAY 30 RULE: Add +$80 on Day 30 if ALL Stage 1 ops checks pass AND eq >= $8 (regardless of green/red P&L!), enable Equal-Lev Vol-Target (75% vol, capped [2.0x, 6.0x])"
+  },
+  "testnet_account_baseline": {
+    "exchange": "Binance USDT-M Futures Testnet (https://testnet.binancefuture.com)",
+    "total_wallet_balance_usdt": 6765.0874,
+    "total_margin_balance_usdt": 6765.0874,
+    "available_balance_usdt": 6765.0874,
+    "open_positions_at_launch": 0,
+    "open_orders_at_launch": 0,
+    "multi_assets_margin": false
+  },
+  "active_settings": {
+    "strategy": "B_AllWeather (80% MN-Core [C03/C06/C10/M03/M06/M05] + 20% Carry-Adj Asym TAMA v2 CTA)",
+    "rebalance_cadence": "8h (00:00:20 / 08:00:20 / 16:00:20 UTC)",
+    "universe": "24 verified core USDT-M perpetuals (Dynamic Auto-24 allocator)",
+    "margin_mode": "CROSSED (NEVER Isolated on market-neutral books!)",
+    "exchange_leverage_bracket": 10,
+    "target_gross_leverage": 5.0,
+    "virtual_equity_start_usd": 20.0,
+    "stateless_virtual_equity_formula": "max(0, 20.0 + (exchange_margin_balance - 6765.0874))",
+    "vol_target_enabled": false,
+    "order_router": "GTX Post-Only Maker-First (45s) -> Dust Guard -> MARKET/IOC Fallback",
+    "rebalance_deadband_rel": 0.014,
+    "hard_min_equity_floor_usd": 8.0,
+    "margin_ratio_delever_pct": 45.0,
+    "margin_ratio_flatten_pct": 65.0,
+    "dd_throttle_pct": 25.0,
+    "dd_halt_pct": 40.0,
+    "single_coin_24h_crash_block_pct": 35.0,
+    "reconciliation_interval_sec": 900,
+    "parallel_shadow_paper_usd": 1000.0
+  },
+  "hosting": {
+    "provider": "Render Web Service (plan: free, autoDeploy: true from GitHub medicosese/2027bot main)",
+    "endpoint": "https://tama-live-bot.onrender.com/",
+    "health_ping_url": "https://tama-live-bot.onrender.com/health",
+    "requires_external_keepalive_ping": true,
+    "recommended_ping_interval_min": 5
+  },
+  "stage_0_operational_gate_60d": {
+    "unintended_pyramiding_orders": 0,
+    "reconciliation_isolated_violations": 0,
+    "reconciliation_orphan_positions": 0,
+    "min_notional_4164_rejections": 0,
+    "uptime_180_cycles_pct": ">= 99.5%",
+    "pnl_is_not_a_gate": "60d expected t-stat = 0.78 (p = 0.22); judge Stage 0 strictly on plumbing & execution correctness!"
+  },
+  "verified_research_benchmarks_8bp_taker": {
+    "parity_vs_research_max_abs_diff": 1.11e-16,
+    "full_6yr_2021_2026_1x_sharpe": 2.44,
+    "blind_2026_lockbox_1x_sharpe": 2.43,
+    "blind_2026_return_pct": 38.1,
+    "blind_2026_btc_benchmark_pct": -45.4,
+    "ex_2021_realistic_2022_2026_1x_sharpe": 1.94
+  }
+}

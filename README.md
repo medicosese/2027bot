@@ -1,58 +1,26 @@
-# TAMA ENGINE — 24/7 AUTONOMOUS QUANTITATIVE TRADING BOT
+# TAMA v2 — Institutional Multi-Alpha Perpetual Futures Bot (`B_AllWeather`)
 
-Production-grade algorithmic trading engine for Binance USDT-M Futures with sub-millisecond WebSocket data ingestion, maker limit order staging, dynamic trailing stops, and a built-in cloud monitoring server.
+**Version:** `2.0.0-B_AllWeather` &nbsp;|&nbsp; **Status:** Stage 0 — 60-Day Binance Futures Testnet Operational Gate  
+**Live Telemetry:** `https://tama-live-bot.onrender.com/` (`/status`, `/health`, `/logs`, `/trades_data`, `/baseline`)
 
----
+> Start here for full architecture, mathematics, Stage 0–3 roadmap, server setup, and agent handover rules:  
+> **[`TAMA_V2_MASTER_GUIDE.md`](./TAMA_V2_MASTER_GUIDE.md)**
 
-## ⚡ Key Architecture & Features
+## Verified Highlights (Pure Binance Futures `2021–2026`, `8 bp/side = 16 bp RT` Full Taker)
+- **Blind `2026` Lockbox (`2026-01 → 2026-12-07`, BTC `-45.4%`):** **`SR = +2.43`** (`+38.1%`, `6.2%` MDD unlevered)
+- **Full 6-Year (`2021–2026`):** **`SR = +2.44`** (`t = 5.95`, `6/6` winning years, `25/25` stable parameter cells)
+- **Ex-2021 Realistic (`2022–2026`):** **`SR = +1.94`**
+- **Production Parity vs Research Engine:** **`max_abs_diff = 1.11e-16`** (pure NumPy, zero Numba)
 
-- **Trading Universe**: 5 Liquid Major Binance Pairs (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `BNBUSDT`, `XRPUSDT`).
-- **Core Signal Logic**:
-  - Wilder's ATR(14) Volatility Normalization
-  - Directional Movement Index (ADX ≥ 22.0 Trend Filter)
-  - Dual EMA Filter (Fast 50 > Slow 200 regime gating)
-  - Supertrend(10, 2.5) Trailing Exit & Reversal Engine
-- **Strict Risk Governance**:
-  - Maximum 2.0% risk per trade
-  - Hard 3.0x aggregate portfolio leverage ceiling (2.88x dynamic headroom cap)
-  - 4-bar post-exit cooldown per asset
-- **Cloud & Mobile Dashboard**:
-  - Embedded HTTP JSON API (`GET /`) for live mobile & web monitoring
-  - Real-time wallet balance, equity, win rate, profit factor, and open positions
-
----
-
-## 🚀 Free 24/7 Cloud Deployment (Render.com)
-
-1. Sign in to [Render.com](https://render.com) with GitHub.
-2. Click **New +** → **Web Service** → Select this repository (`2027bot`).
-3. Set the following environment variables:
-   - `TAMA_ENV`: `TESTNET` (or `REAL`)
-   - `TAMA_EXECUTION`: `LIVE_ORDERS`
-   - `TAMA_CAPITAL_MODE`: `EXCHANGE_DYNAMIC`
-   - `BINANCE_TESTNET_KEY`: Your Binance API Key
-   - `BINANCE_TESTNET_SECRET`: Your Binance API Secret
-4. Click **Create Web Service**.
-5. Once deployed, copy your service URL (e.g., `https://tama-bot.onrender.com`).
-6. Set up a free 5-minute ping at [Cron-Job.org](https://cron-job.org) or [UptimeRobot](https://uptimerobot.com) to target `https://your-service.onrender.com` so the container never sleeps.
-
----
-
-## 💻 Local Windows / Linux Running
-
-### Windows:
-Simply run:
-```cmd
-start_bot_local.bat
-```
-
-### Linux / VPS:
+## Quick Commands
 ```bash
-chmod +x start_bot.sh stop_bot.sh
-./start_bot.sh
+python tests/test_tama_v2_suite.py   # Run parity, allocator, risk fire drills & live Testnet dry-run
+python check_status.py               # Inspect live Testnet/Mainnet balance, virtual equity & positions
+python emergency_close_all.py        # Emergency kill-switch: cancel all orders/algos & flatten all positions
 ```
 
-To view the live terminal dashboard:
-```bash
-tmux attach -t tama_bot
-```
+## Documentation Archive
+- [`TAMA_V2_MASTER_GUIDE.md`](./TAMA_V2_MASTER_GUIDE.md) — Complete engineering, operations & future-agent handover guide
+- [`BASELINE_STAGE0_TESTNET.json`](./BASELINE_STAGE0_TESTNET.json) — Immutable Stage 0 launch balance (`$6,765.0874`) & settings
+- [`docs/TAMA_V2_ALPHA_RESEARCH_BLUEPRINT.md`](./docs/TAMA_V2_ALPHA_RESEARCH_BLUEPRINT.md) — Full 3-round PhD research report & 5 charts
+- [`docs/TAMA_PHD_FORENSIC_AUDIT_DEC2026.md`](./docs/TAMA_PHD_FORENSIC_AUDIT_DEC2026.md) — TAMA v1 forensic post-mortem & 4 charts

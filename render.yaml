@@ -6,15 +6,34 @@ services:
     startCommand: python server.py
     plan: free
     autoDeploy: true
+    healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
       - key: TAMA_ENV
         value: TESTNET
-      - key: TAMA_EXECUTION
-        value: LIVE_ORDERS
-      - key: TAMA_CAPITAL_MODE
-        value: EXCHANGE_DYNAMIC
+      - key: TAMA_STAGE
+        value: STAGE_0_TESTNET_D1_30
+      - key: TAMA_TRADING_ENABLED
+        value: "true"
+      - key: TAMA_DRY_RUN
+        value: "false"
+      - key: TAMA_VIRTUAL_EQUITY_START
+        value: "20.0"
+      - key: TAMA_TESTNET_BASELINE_WALLET
+        value: "6765.0874"
+      - key: TAMA_TARGET_GROSS_LEVERAGE
+        value: "5.0"
+      - key: TAMA_EXCHANGE_LEVERAGE
+        value: "10"
+      - key: TAMA_VOL_TARGET_ENABLED
+        value: "false"
+      - key: TAMA_USE_GTX_MAKER
+        value: "true"
+      - key: TAMA_GTX_WAIT_SEC
+        value: "45"
+      - key: TAMA_HARD_MIN_EQUITY_USD
+        value: "8.0"
       - key: BINANCE_TESTNET_KEY
         sync: false
       - key: BINANCE_TESTNET_SECRET
