@@ -2,14 +2,18 @@ name: TAMA v2 8h Rebalance Health Audit
 
 on:
   schedule:
-    # Runs 15 minutes after every funding-aligned 8h rebalance (00:00, 08:00, 16:00 UTC)
-    - cron: '15 0,8,16 * * *'
+    # Runs 17 minutes after every funding-aligned 8h rebalance (00:00, 08:00, 16:00 UTC)
+    - cron: '17 0,8,16 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
   workflow_dispatch:
 
 jobs:
   verify-8h-cycle:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Wake /health and audit live /status telemetry
         run: |
@@ -29,20 +33,27 @@ jobs:
           print(f"/health HTTP {code_h}: {h}")
           time.sleep(3)
 
-          # 2. Fetch full /status
-          code_s, st = fetch("/status")
+          # 2. Fetch full /status (with grace poll if Render just cold-booted mid-rebalance)
+          is_scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+          max_age_h = 2.0 if is_scheduled else 9.0
+          for attempt in range(6):
+              code_s, st = fetch("/status")
+              last_bar = st.get("last_bar_end_utc")
+              age_h = None
+              if last_bar:
+                  dt_bar = datetime.datetime.fromisoformat(last_bar.replace("Z", "+00:00"))
+                  age_h = (datetime.datetime.now(datetime.timezone.utc) - dt_bar).total_seconds() / 3600.0
+              if (age_h is not None and age_h <= max_age_h) or float(st.get("uptime_hours") or 0.0) >= 0.15 or attempt == 5:
+                  break
+              print(f"Container recently booted (uptime={st.get('uptime_hours')}h, last_bar={last_bar}); waiting 45s for in-flight rebalance...")
+              time.sleep(45)
+
           print(f"/status HTTP {code_s} | engine={st.get('engine_version')} | status={st.get('status')}")
 
           acc = st.get("account_metrics", {})
           rec = st.get("reconciliation_health", {})
           ka = st.get("keepalive", {})
           err = st.get("last_cycle_error")
-          last_bar = st.get("last_bar_end_utc")
-
-          age_h = None
-          if last_bar:
-              dt_bar = datetime.datetime.fromisoformat(last_bar.replace("Z", "+00:00"))
-              age_h = (datetime.datetime.now(datetime.timezone.utc) - dt_bar).total_seconds() / 3600.0
 
           summary = [
               "### TAMA v2 8h Automated Health Audit",
@@ -71,8 +82,6 @@ jobs:
               failures.append(f"Isolated margin violation: {rec.get('isolated_violations')}")
           if int(rec.get("stray_open_orders", 0)) > 0:
               failures.append(f"Stray open orders: {rec.get('stray_open_orders')}")
-          is_scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
-          max_age_h = 2.0 if is_scheduled else 9.0
           if age_h is None or age_h > max_age_h:
               failures.append(f"Stale rebalance bar (age={age_h}h > {max_age_h}h, last_bar={last_bar})")
 

@@ -2,9 +2,9 @@ name: TAMA v2 24/7 Keep-Alive Heartbeat
 
 on:
   schedule:
-    # Fires every 10 minutes; each run sends 3 pings spaced 3.5 minutes apart (7 min total)
-    # so Render Free stays continuously awake (< 15 min idle window) even under cron jitter.
-    - cron: '*/10 * * * *'
+    # Off-peak minute offset avoids :00/:10 GitHub cron congestion spikes; each run sends
+    # 3 pings spaced 3.5 minutes apart (7 min total) so Render Free stays awake 24/7 (< 15m idle).
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
 
 concurrency:
