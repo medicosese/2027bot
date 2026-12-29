@@ -46,9 +46,12 @@ def setup_logging() -> None:
 
 
 class TamaV2Runner:
+    BACKOFF_SCHEDULE_SEC = (60.0, 180.0, 600.0, 1800.0)
+
     def __init__(self):
         setup_logging()
         self.running = False
+        self._started_mono = time.time()
         self.started_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
         self._lock = threading.Lock()
 
@@ -87,24 +90,77 @@ class TamaV2Runner:
         self.last_risk_status: Dict[str, Any] = {}
         self.last_cycle_error: Optional[str] = None
         self.next_rebalance_utc: str = ""
+        self._failed_bar_end_ms: int = 0
+        self._bar_retry_count: int = 0
+        self._next_retry_at: float = 0.0
+        self.keepalive_stats: Dict[str, Any] = {
+            "ping_count": 0,
+            "last_ping_utc": None,
+            "last_ping_ua": None,
+        }
+
+    def record_health_ping(self, user_agent: str = "") -> None:
+        self.keepalive_stats["ping_count"] = int(self.keepalive_stats.get("ping_count", 0)) + 1
+        self.keepalive_stats["last_ping_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        if user_agent:
+            self.keepalive_stats["last_ping_ua"] = user_agent[:80]
+
+    def _compute_backoff_delay(self, bar_end_ms: int, now_sec: Optional[float] = None) -> float:
+        now_t = time.time() if now_sec is None else float(now_sec)
+        if bar_end_ms != self._failed_bar_end_ms:
+            self._failed_bar_end_ms = int(bar_end_ms)
+            self._bar_retry_count = 1
+        else:
+            self._bar_retry_count += 1
+        idx = min(self._bar_retry_count - 1, len(self.BACKOFF_SCHEDULE_SEC) - 1)
+        delay = float(self.BACKOFF_SCHEDULE_SEC[idx])
+        self._next_retry_at = now_t + delay
+        return delay
+
+    def _reset_retry_state(self) -> None:
+        self._failed_bar_end_ms = 0
+        self._bar_retry_count = 0
+        self._next_retry_at = 0.0
 
     def _bar_already_executed_on_exchange(self, bar_end_ms: int, account: Dict[str, Any]) -> bool:
         """
         Stateless anti-duplication guard across ephemeral Render disk wipes:
-        Checks local SQLite AND Binance's own recent order history for clientOrderId tv2_{bar_id}_!
+        Checks local SQLite, Binance's 1-call COMMISSION income log since bar_end_ms
+        (catching closed & newly opened coins alike), AND recent orders for tv2_{bar_id}_!
         """
         if self.last_bar_end_ms >= bar_end_ms or self.store.has_rebalance_bar(bar_end_ms):
             return True
         bar_id = str(bar_end_ms // (3600 * 1000))
         prefix = f"tv2_{bar_id}_"
-        # Probe up to 4 active symbols' recent orders (fast & zero weight impact)
-        probe_syms = list(account.get("positions", {}).keys())[:4] or ["SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]
-        for sym in probe_syms:
+
+        probe_syms = []
+        # 1-call immutable commission lookup discovers EVERY symbol filled since bar_end_ms
+        try:
+            comm_rows = self.exchange.signed_request(
+                "GET",
+                "/fapi/v1/income",
+                {"incomeType": "COMMISSION", "startTime": bar_end_ms - 60000, "limit": 100},
+            )
+            if isinstance(comm_rows, list):
+                for row in comm_rows:
+                    s = row.get("symbol")
+                    if s and s not in probe_syms:
+                        probe_syms.append(s)
+        except Exception:
+            pass
+
+        for s in list(account.get("positions", {}).keys())[:6]:
+            if s not in probe_syms:
+                probe_syms.append(s)
+        if not probe_syms:
+            probe_syms = ["SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]
+
+        for sym in probe_syms[:12]:
             try:
                 ords = self.exchange.signed_request(
                     "GET",
                     "/fapi/v1/allOrders",
-                    {"symbol": sym, "startTime": bar_end_ms - 60000, "limit": 10},
+                    {"symbol": sym, "startTime": bar_end_ms - 60000, "limit": 15},
                 )
                 if isinstance(ords, list):
                     for o in ords:
@@ -365,12 +421,24 @@ class TamaV2Runner:
             f"| virtual_start=${config.VIRTUAL_EQUITY_START:.2f} | lev={config.TARGET_GROSS_LEVERAGE:.1f}x CROSS"
         )
 
-        # Startup check: run rebalance immediately if latest completed 8h bar hasn't executed yet!
+        # Startup Step 1: Immediate live account sync & reconciliation so /status is accurate within 2s of boot!
+        try:
+            self.run_reconciliation()
+        except Exception as e:
+            logger.exception(f"Startup reconciliation error: {e}")
+            self.store.record_risk_event("ERROR", "STARTUP_RECON_ERROR", str(e))
+
+        # Startup Step 2: Run rebalance immediately if latest completed 8h bar hasn't executed yet!
+        step_ms = config.REBALANCE_HOURS * 3600 * 1000
         try:
             self.run_rebalance_cycle(force=False)
+            self._reset_retry_state()
         except Exception as e:
+            now_ms_err = self.exchange.now_server_ms()
+            err_bar_ms = (now_ms_err // step_ms) * step_ms
+            delay = self._compute_backoff_delay(err_bar_ms)
             self.last_cycle_error = f"Startup cycle error: {e}"
-            logger.exception(self.last_cycle_error)
+            logger.exception(f"{self.last_cycle_error} | retry #{self._bar_retry_count} in {delay:.0f}s")
             self.store.record_risk_event("ERROR", "STARTUP_CYCLE_ERROR", str(e))
 
         last_recon_t = time.time()
@@ -380,13 +448,27 @@ class TamaV2Runner:
             try:
                 now_sec = time.time()
                 now_ms = self.exchange.now_server_ms()
-                step_ms = config.REBALANCE_HOURS * 3600 * 1000
                 latest_bar_end_ms = (now_ms // step_ms) * step_ms
                 sec_past_boundary = (now_ms - latest_bar_end_ms) / 1000.0
 
-                # Trigger rebalance once >= REBALANCE_BUFFER_SEC past any completed 8h boundary
-                if sec_past_boundary >= config.REBALANCE_BUFFER_SEC and latest_bar_end_ms > self.last_bar_end_ms:
-                    self.run_rebalance_cycle(force=False)
+                # Reset backoff immediately whenever a brand-new 8h boundary arrives
+                if self._failed_bar_end_ms > 0 and latest_bar_end_ms > self._failed_bar_end_ms:
+                    self._reset_retry_state()
+
+                # Trigger rebalance once >= REBALANCE_BUFFER_SEC past completed 8h boundary (respecting backoff)
+                if (
+                    sec_past_boundary >= config.REBALANCE_BUFFER_SEC
+                    and latest_bar_end_ms > self.last_bar_end_ms
+                    and now_sec >= self._next_retry_at
+                ):
+                    try:
+                        self.run_rebalance_cycle(force=False)
+                        self._reset_retry_state()
+                    except Exception as e:
+                        delay = self._compute_backoff_delay(latest_bar_end_ms, now_sec=now_sec)
+                        self.last_cycle_error = f"Main loop error: {e}"
+                        logger.exception(f"{self.last_cycle_error} | retry #{self._bar_retry_count} in {delay:.0f}s")
+                        self.store.record_risk_event("ERROR", "LOOP_ERROR", str(e))
                     last_recon_t = time.time()
                     self._compute_next_rebalance_ts(time.time())
 
@@ -397,9 +479,10 @@ class TamaV2Runner:
                     self._compute_next_rebalance_ts(time.time())
 
             except Exception as e:
-                self.last_cycle_error = f"Main loop error: {e}"
+                self.last_cycle_error = f"Outer loop error: {e}"
                 logger.exception(self.last_cycle_error)
-                self.store.record_risk_event("ERROR", "LOOP_ERROR", str(e))
+                self.store.record_risk_event("ERROR", "OUTER_LOOP_ERROR", str(e))
+                time.sleep(45)
 
             time.sleep(15)
 
@@ -433,12 +516,26 @@ class TamaV2Runner:
             "rebalance_cadence": f"{config.REBALANCE_HOURS}h (00/08/16 UTC +{config.REBALANCE_BUFFER_SEC}s)",
             "system_time_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "started_at_utc": self.started_at_utc,
+            "uptime_hours": round((time.time() - self._started_mono) / 3600.0, 2),
             "next_rebalance_utc": self.next_rebalance_utc,
             "last_bar_end_utc": (
                 datetime.datetime.fromtimestamp(self.last_bar_end_ms / 1000, tz=datetime.timezone.utc).isoformat()
                 if self.last_bar_end_ms > 0
                 else None
             ),
+            "bar_freshness_ok": bool(
+                self.last_bar_end_ms > 0
+                and ((time.time() * 1000.0 - self.last_bar_end_ms) <= (config.REBALANCE_HOURS * 3600 + 900) * 1000.0)
+            ),
+            "keepalive": dict(self.keepalive_stats),
+            "rebalance_retry_state": {
+                "retry_count": self._bar_retry_count,
+                "next_retry_utc": (
+                    datetime.datetime.fromtimestamp(self._next_retry_at, tz=datetime.timezone.utc).isoformat()
+                    if self._next_retry_at > time.time()
+                    else None
+                ),
+            },
             "settings": {
                 "universe_size": len(config.CORE_24_SYMBOLS),
                 "target_gross_leverage": config.TARGET_GROSS_LEVERAGE,

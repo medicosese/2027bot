@@ -158,7 +158,8 @@ def build_enriched_8h_tensor(
     r1 = np.full((T1, N), np.nan, dtype=np.float64)
     with np.errstate(all="ignore"):
         r1[1:] = np.clip((c1[1:] - c1[:-1]) / np.where(c1[:-1] > 0.0, c1[:-1], np.nan), -0.5, 2.0)
-        ew_r1 = np.nan_to_num(np.nanmean(r1, axis=1, keepdims=True), 0.0)
+        r1_cnt = np.sum(np.isfinite(r1), axis=1, keepdims=True)
+        ew_r1 = np.where(r1_cnt > 0, np.nansum(r1, axis=1, keepdims=True) / np.maximum(r1_cnt, 1), 0.0)
     res1 = r1 - ew_r1
     rs = np.nan_to_num(res1, 0.0)
     ok_res = np.isfinite(res1)

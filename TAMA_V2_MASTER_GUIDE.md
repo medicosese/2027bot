@@ -104,3 +104,15 @@ Every pillar uses hourly Garman-Klass volatility (`45%` 7d + `55%` 20d), causal 
    - Check live status: `python check_status.py`
    - Run full test & dry-run suite: `python tests/test_tama_v2_suite.py`
    - Emergency flatten all positions/orders: `python emergency_close_all.py`
+
+
+---
+
+## 9. Production Hardening Log — `v2.0.1-B_AllWeather` (2026-12-29)
+
+Following the 20-day live Testnet forensic audit (`2026-12-08 -> 2026-12-28`), all operational findings were permanently fixed:
+1. **Post-Norm Single-Asset Bound (`tama_v2/alpha_engine.py`):** Replaced over-tight `<= 0.1401` post-normalization assertion with mathematically verified `<= 0.25` sanity ceiling (6-year `6,775`-bar `P100 = 0.195945`), preserving exact `1.11e-16` bit-for-bit parity with blind-2026 research.
+2. **Automated 24/7 Keep-Alive & 8h Health Audit (`.github/workflows/`):** Added `tama_v2_keepalive.yml` (pings `/health` every 3.5 min on a 10-min schedule, 100% free unlimited minutes on public repo `medicosese/2027bot`) and `tama_v2_8h_audit.yml` (verifies `last_bar_end_utc`, `recon_healthy`, and zero errors 15 min after every `00/08/16 UTC` rebalance).
+3. **Exponential Retry Backoff & Startup Reconciliation (`tama_v2/runner.py`, `server.py`):** Added `60s -> 180s -> 600s -> 1800s` per-bar error backoff (eliminating tight API retry loops), immediate startup reconciliation so `/status` always reports true virtual equity within 2s of boot, 1-call `/fapi/v1/income` (`COMMISSION`) exchange deduplication across container restarts, and `/health` keep-alive ping counters.
+4. **Execution Polish (`tama_v2/allocator.py`, `tama_v2/exchange.py`, `tama_v2/data_feed.py`):** Added floored-lot `MIN_NOTIONAL` pre-check in allocator, brief fill-confirmation re-poll on MARKET fallbacks, and clean zero-warning NaN-safe cross-sectional mean guards.
+5. **Stage 0 Clean Operational Clock:** Financial ledger remains unbroken from `2026-12-08` (`$6,765.0874` baseline); the 60-day operational uptime clock restarts cleanly from **`2026-12-29 -> 2027-02-27`** (Day 30 virtual equity scale-up to `$100` on `2027-01-28` also refreshes GitHub's 60-day scheduled workflow clock).

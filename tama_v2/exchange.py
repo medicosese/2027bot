@@ -412,8 +412,13 @@ class BinanceFuturesExchange:
                     m_params["reduceOnly"] = "true"
                 m_resp = self.signed_request("POST", "/fapi/v1/order", m_params)
                 if isinstance(m_resp, dict) and m_resp.get("orderId") is not None:
-                    # Query filled avgPrice cleanly
-                    od_m = self.get_order(symbol, int(m_resp["orderId"]))
+                    # Query filled avgPrice cleanly (brief retry if exchange matching lags < 0.75s)
+                    od_m = m_resp
+                    for _poll in range(3):
+                        od_m = self.get_order(symbol, int(m_resp["orderId"]))
+                        if float(od_m.get("executedQty", 0.0)) > 0.0 or od_m.get("status") in ("FILLED", "CANCELED", "EXPIRED"):
+                            break
+                        time.sleep(0.25)
                     taker_filled = float(od_m.get("executedQty", m_resp.get("executedQty", 0.0)))
                     taker_quote = float(od_m.get("cumQuote", m_resp.get("cumQuote", 0.0)))
                     if taker_filled > 0 and taker_quote <= 0:

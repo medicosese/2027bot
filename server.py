@@ -25,6 +25,11 @@ from tama_v2.runner import TamaV2Runner
 
 PORT = int(os.getenv("PORT", "8080"))
 GLOBAL_RUNNER: Optional[TamaV2Runner] = None
+KEEPALIVE_STATE = {
+    "ping_count": 0,
+    "last_ping_utc": None,
+    "last_ping_ua": None,
+}
 
 
 class TamaV2Handler(BaseHTTPRequestHandler):
@@ -53,12 +58,21 @@ class TamaV2Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         try:
             if path == "/health":
+                ua = (self.headers.get("User-Agent") or "")[:80]
+                now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                KEEPALIVE_STATE["ping_count"] += 1
+                KEEPALIVE_STATE["last_ping_utc"] = now_iso
+                if ua:
+                    KEEPALIVE_STATE["last_ping_ua"] = ua
+                if GLOBAL_RUNNER is not None:
+                    GLOBAL_RUNNER.record_health_ping(ua)
                 self._send_json({
                     "ok": True,
                     "engine": config.ENGINE_VERSION,
                     "stage": config.DEPLOYMENT_STAGE,
                     "trading_enabled": config.TRADING_ENABLED,
-                    "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    "utc": now_iso,
+                    "keepalive": dict(KEEPALIVE_STATE),
                 })
                 return
 

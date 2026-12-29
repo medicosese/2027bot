@@ -1,0 +1,85 @@
+name: TAMA v2 8h Rebalance Health Audit
+
+on:
+  schedule:
+    # Runs 15 minutes after every funding-aligned 8h rebalance (00:00, 08:00, 16:00 UTC)
+    - cron: '15 0,8,16 * * *'
+  workflow_dispatch:
+
+jobs:
+  verify-8h-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake /health and audit live /status telemetry
+        run: |
+          python3 - << 'PY'
+          import json, os, sys, time, datetime, urllib.request
+
+          BASE = "https://tama-live-bot.onrender.com"
+          UA = "TAMA-v2-GitHub-8hAudit/2.0.1"
+
+          def fetch(path):
+              req = urllib.request.Request(BASE + path, headers={"User-Agent": UA})
+              with urllib.request.urlopen(req, timeout=90) as r:
+                  return r.status, json.loads(r.read().decode("utf-8"))
+
+          # 1. Ping /health first (wakes Render if it just recycled)
+          code_h, h = fetch("/health")
+          print(f"/health HTTP {code_h}: {h}")
+          time.sleep(3)
+
+          # 2. Fetch full /status
+          code_s, st = fetch("/status")
+          print(f"/status HTTP {code_s} | engine={st.get('engine_version')} | status={st.get('status')}")
+
+          acc = st.get("account_metrics", {})
+          rec = st.get("reconciliation_health", {})
+          ka = st.get("keepalive", {})
+          err = st.get("last_cycle_error")
+          last_bar = st.get("last_bar_end_utc")
+
+          age_h = None
+          if last_bar:
+              dt_bar = datetime.datetime.fromisoformat(last_bar.replace("Z", "+00:00"))
+              age_h = (datetime.datetime.now(datetime.timezone.utc) - dt_bar).total_seconds() / 3600.0
+
+          summary = [
+              "### TAMA v2 8h Automated Health Audit",
+              f"- **Engine:** `{st.get('engine_version')}` | **Status:** `{st.get('status')}` | **Uptime:** `{st.get('uptime_hours')}h`",
+              f"- **Virtual Equity:** `${acc.get('working_virtual_equity_usdt', 0):.4f}` (PnL: `${acc.get('pnl_since_stage0_launch_usdt', 0):+.4f}`, ROI: `{acc.get('virtual_roi_pct', 0):+.2f}%`)",
+              f"- **Positions:** `{rec.get('n_positions', 0)}` (`{rec.get('n_long', 0)}L/{rec.get('n_short', 0)}S`) | **Gross:** `${acc.get('gross_exposure_usdt', 0):.2f}` ({acc.get('effective_leverage_on_working_eq', 0):.2f}x)",
+              f"- **Reconciliation:** `healthy={rec.get('healthy')}` | `isolated={rec.get('isolated_violations')}` | `stray_orders={rec.get('stray_open_orders')}`",
+              f"- **Last Rebalance Bar:** `{last_bar}` (age `{f'{age_h:.2f}h' if age_h is not None else 'N/A'}`)",
+              f"- **Keep-Alive Pings (this container):** `{ka.get('ping_count', 0)}` | last: `{ka.get('last_ping_utc')}`",
+              f"- **Last Cycle Error:** `{err}`",
+          ]
+          text = "\n".join(summary)
+          print("\n" + text)
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                  f.write(text + "\n")
+
+          failures = []
+          if st.get("status") != "HEALTHY_ONLINE":
+              failures.append(f"Unexpected status: {st.get('status')}")
+          if err is not None:
+              failures.append(f"Active cycle error: {err}")
+          if not rec.get("healthy"):
+              failures.append(f"Reconciliation unhealthy: {rec}")
+          if rec.get("isolated_violations"):
+              failures.append(f"Isolated margin violation: {rec.get('isolated_violations')}")
+          if int(rec.get("stray_open_orders", 0)) > 0:
+              failures.append(f"Stray open orders: {rec.get('stray_open_orders')}")
+          is_scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+          max_age_h = 2.0 if is_scheduled else 9.0
+          if age_h is None or age_h > max_age_h:
+              failures.append(f"Stale rebalance bar (age={age_h}h > {max_age_h}h, last_bar={last_bar})")
+
+          if failures:
+              print("\nAUDIT FAILED:")
+              for item in failures:
+                  print(f"  - {item}")
+              sys.exit(1)
+          print("\nALL 8H OPERATIONAL HEALTH CHECKS PASSED!")
+          PY

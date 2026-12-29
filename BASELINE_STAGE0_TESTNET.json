@@ -1,12 +1,18 @@
 {
   "record_type": "TAMA_V2_STAGE_0_LAUNCH_BASELINE",
   "recorded_at_utc": "2026-12-08T08:30:00Z",
-  "engine_version": "2.0.0-B_AllWeather",
+  "engine_version": "2.0.1-B_AllWeather",
   "stage": "STAGE_0_TESTNET_D1_30",
   "stage_duration_days": 60,
+  "v201_clean_ops_clock_reset": {
+    "reset_at_utc": "2026-12-29T00:00:00Z",
+    "reason": "20-day forensic audit caught Render Free spin-down (Dec 14-28, missing external pinger), alpha_engine.py:382 over-tight <=0.1401 post-norm assert, and tight retry loop. All 3 fixed in v2.0.1 with automated GitHub Actions 24/7 keep-alive + 8h audit workflows.",
+    "unbroken_financial_baseline_kept_usdt": 6765.0874,
+    "clean_60d_ops_window": "2026-12-29 -> 2027-02-27 (Day 1-30 $20 virtual -> Day 31-60 $100 virtual)"
+  },
   "stage_milestones": {
-    "day_1_to_30": "2026-12-08 -> 2027-01-07 | VIRTUAL_EQUITY_START=$20.00 @ 5.0x CROSS | Auto-24 | GTX 45s -> IOC | VT OFF",
-    "day_31_to_60": "2027-01-07 -> 2027-02-06 | Raise TAMA_VIRTUAL_EQUITY_START=100.0 @ 5.0x CROSS | Test $20-tier unlock transition",
+    "day_1_to_30": "2026-12-29 -> 2027-01-28 | VIRTUAL_EQUITY_START=$20.00 (unbroken Dec-8 PnL tracking) @ 5.0x CROSS | Auto-24 | GTX 45s -> IOC | VT OFF",
+    "day_31_to_60": "2027-01-28 -> 2027-02-27 | Raise TAMA_VIRTUAL_EQUITY_START=100.0 @ 5.0x CROSS | Test $20-tier unlock transition",
     "stage_1_live_20": "After 60d ops gate passes: $20 REAL dedicated Binance Futures wallet/sub-account @ 5.0x CROSS | Auto-24 | GTX 45s -> IOC | VT OFF (30d friction gate)",
     "stage_2_live_100": "PRE-COMMITTED DAY 30 RULE: Add +$80 on Day 30 if ALL Stage 1 ops checks pass AND eq >= $8 (regardless of green/red P&L!), enable Equal-Lev Vol-Target (75% vol, capped [2.0x, 6.0x])"
   },

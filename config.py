@@ -30,7 +30,7 @@ def _env_int(key: str, default: int) -> int:
 
 
 # ── VERSION & STAGE METADATA ────────────────────────────────────────────────
-ENGINE_VERSION = "2.0.0-B_AllWeather"
+ENGINE_VERSION = "2.0.1-B_AllWeather"
 DEPLOYMENT_STAGE = os.getenv("TAMA_STAGE", "STAGE_0_TESTNET_D1_30").upper()
 
 # ── ENVIRONMENT & EXCHANGE ENDPOINTS ────────────────────────────────────────

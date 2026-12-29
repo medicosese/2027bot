@@ -54,11 +54,16 @@ def test_1_bit_for_bit_research_parity():
 
     diff_B = float(np.max(np.abs(prod_out["W_B"] - W_ref_B)))
     diff_A = float(np.max(np.abs(prod_out["W_MN"] - W_ref_A)))
+    max_wb_all = float(np.max(np.abs(prod_out["W_B"])))
+    max_mn_sum = float(np.max(np.abs(np.sum(prod_out["W_MN"], axis=1))))
     print(f"  Production runtime (6,775 bars x 24 coins, pure NumPy): {dt_prod:.3f}s")
     print(f"  Max abs weight diff B_AllWeather : {diff_B:.3e}  [limit < 1e-10]")
     print(f"  Max abs weight diff A_MN_Core    : {diff_A:.3e}  [limit < 1e-10]")
+    print(f"  All-6,775-bar max|W_B|={max_wb_all:.5f} (<=0.25) | max|sum(W_MN)|={max_mn_sum:.2e} (<1e-5)")
     assert diff_B < 1e-10, f"B_AllWeather parity failed: {diff_B}"
     assert diff_A < 1e-10, f"A_MN_Core parity failed: {diff_A}"
+    assert max_wb_all <= 0.25, f"All-bar sanity ceiling breached: {max_wb_all}"
+    assert max_mn_sum < 1e-5, f"All-bar MN neutrality breached: {max_mn_sum}"
     print("  PASS: EXACT BIT-FOR-BIT MATHEMATICAL PARITY VERIFIED!\n", flush=True)
 
 
@@ -187,11 +192,62 @@ def test_4_live_testnet_dry_run():
     print("  PASS: LIVE TESTNET DRY-RUN SUCCEEDED WITH ZERO ERRORS & ZERO ORDERS SENT!\n", flush=True)
 
 
+def test_5_regression_gs_cancellation_lot_floor_and_backoff():
+    print("[TEST 5] Regression suite (post-norm weight > 0.14 when gs<1, lot-floor minNotl, runner backoff)...", flush=True)
+    from tama_v2.alpha_engine import combine_and_norm_weights
+    from tama_v2.runner import TamaV2Runner
+
+    # A. Verify combine_and_norm_weights behavior when MN and CTA partially cancel (gs < 1.0 -> w ~ 0.165 <= 0.25)
+    N = 10
+    valid = np.ones((1, N), dtype=bool)
+    w_mn = np.array([[0.13, 0.12, 0.10, 0.08, 0.07, -0.13, -0.12, -0.10, -0.08, -0.07]])
+    w_cta = np.array([[0.20, -0.20, -0.15, -0.15, -0.10, 0.0, 0.05, 0.05, 0.05, 0.05]])
+    wb = combine_and_norm_weights({"mn": (w_mn, 0.80), "cta": (w_cta, 0.20)}, valid, gross_target=1.0, max_w=0.14)
+    mw = float(np.max(np.abs(wb)))
+    gs = float(np.sum(np.abs(wb)))
+    assert mw > 0.1401 and mw <= 0.25, f"Expected post-norm weight in (0.1401, 0.25], got {mw}"
+    assert abs(gs - 1.0) < 1e-9, f"Expected unit gross, got {gs}"
+    print(f"  MN/CTA cancellation stress: max|W_B|={mw:.5f} (in (0.1401, 0.25]) & gross={gs:.6f} [OK]")
+
+    # B. Verify allocator lot-floor guard prevents orders whose floored qty falls below minNotional
+    filters_edge = {"EDGEUSDT": {"status": "TRADING", "minNotional": 5.0, "stepSize": "1", "minQty": 1.0}}
+    prices_edge = {"EDGEUSDT": 3.0}  # 1 qty = $3 (<$5), 2 qty = $6 (>=$5)
+    # Current qty=1 ($3), target qty=2 ($6): delta=1 qty=$3 (<$5 minNotl) -> must skip, never emit <$5!
+    p_edge = compute_discrete_targets_and_orders(
+        {"EDGEUSDT": 1.0}, prices_edge, filters_edge, {"EDGEUSDT": {"qty": 1.0, "mark_price": 3.0}},
+        working_equity=1.2, target_gross_leverage=5.0, slot_buffer_usd=5.0, max_side_min_notl_frac=1.0
+    )
+    for od in p_edge["orders"]:
+        if not od["reduce_only"]:
+            assert od["notional_usd"] >= 5.0, f"Allocator emitted sub-minNotional order: {od}"
+    print("  Allocator floored lot-size minNotional guard [OK]")
+
+    # C. Verify TamaV2Runner exponential backoff schedule & automatic reset on new bar
+    dummy = object.__new__(TamaV2Runner)
+    dummy._failed_bar_end_ms = 0
+    dummy._bar_retry_count = 0
+    dummy._next_retry_at = 0.0
+    d1 = dummy._compute_backoff_delay(1000, now_sec=100.0)
+    d2 = dummy._compute_backoff_delay(1000, now_sec=200.0)
+    d3 = dummy._compute_backoff_delay(1000, now_sec=400.0)
+    d4 = dummy._compute_backoff_delay(1000, now_sec=1100.0)
+    d5 = dummy._compute_backoff_delay(1000, now_sec=3000.0)
+    assert (d1, d2, d3, d4, d5) == (60.0, 180.0, 600.0, 1800.0, 1800.0), f"Bad backoff: {(d1,d2,d3,d4,d5)}"
+    # New bar resets backoff immediately to 60s
+    d_new = dummy._compute_backoff_delay(2000, now_sec=3100.0)
+    assert d_new == 60.0 and dummy._bar_retry_count == 1
+    dummy._reset_retry_state()
+    assert dummy._bar_retry_count == 0 and dummy._next_retry_at == 0.0
+    print("  Exponential backoff (60s->180s->600s->1800s) & new-bar reset [OK]")
+    print("  PASS: ALL REGRESSION CHECKS PASSED!\n", flush=True)
+
+
 if __name__ == "__main__":
     test_1_bit_for_bit_research_parity()
     test_2_allocator_constraints_and_crash_guard()
     test_3_risk_guard_fire_drills()
     test_4_live_testnet_dry_run()
+    test_5_regression_gs_cancellation_lot_floor_and_backoff()
     print("=" * 75)
-    print("ALL 4 TAMA v2 VERIFICATION GATES PASSED 100%!")
+    print("ALL 5 TAMA v2 VERIFICATION GATES PASSED 100%!")
     print("=" * 75)

@@ -206,9 +206,13 @@ def compute_discrete_targets_and_orders(
             continue
 
         # Case 3: Same-side adjustment (open, increase, or partial reduce)
+        # Note: Only FULL closes (Case 1 & Case 2) are exempt from Binance's MIN_NOTIONAL (-4164);
+        # partial REDUCE orders must also satisfy ord_notl >= min_notl!
         rel_diff = abs(tq * px - cur_q * px) / max(target_gross_usd, 1.0)
         is_reduce = abs(tq) < abs(cur_q)
-        if rel_diff < deadband_rel or dn < min_notl:
+        q_ord = _round_step(abs(dq), f["stepSize"], mode="floor")
+        ord_notl = q_ord * px
+        if rel_diff < deadband_rel or q_ord < f["minQty"] or ord_notl < min_notl:
             skipped_deadband += 1
             continue
 
@@ -217,8 +221,8 @@ def compute_discrete_targets_and_orders(
             "action": "REDUCE" if is_reduce else ("OPEN" if cur_q == 0.0 else "INCREASE"),
             "symbol": sym,
             "side": "BUY" if dq > 0 else "SELL",
-            "qty": _round_step(abs(dq), f["stepSize"], mode="floor"),
-            "notional_usd": dn,
+            "qty": q_ord,
+            "notional_usd": ord_notl,
             "reduce_only": is_reduce,
             "cur_qty": cur_q,
             "target_qty": tq,
